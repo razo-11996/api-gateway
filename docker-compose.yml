@@ -1,0 +1,43 @@
+name: api-gateway
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP HTTP
+
+  gateway:
+    build: .
+    environment:
+      PORT: 8080
+      LOG_LEVEL: info
+      REDIS_URL: redis://redis:6379
+      JWT_MODE: hs256
+      JWT_SECRET: change-me-in-prod
+      RATE_LIMIT_AUTH: 600
+      RATE_LIMIT_ANON: 60
+      RATE_LIMIT_BURST: 20
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: api-gateway
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  users-service:
+    image: hashicorp/http-echo:1.0
+    command: ["-listen=:9001", "-text={\"service\":\"users\",\"status\":\"ok\"}"]
+    ports:
+      - "9001:9001"
